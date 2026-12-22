@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "study-kit"
+version = "0.1.0"
+description = "Reusable print rendering, validation, staged publication, and textbook archiving engine."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "python-docx",
+    "PyMuPDF",
+    "Pillow",
+    "numpy",
+    "reportlab",
+    "pypdf",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+textbook = [
+    "playwright",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+study_kit = ["fonts/*"]
+"study_kit.fonts" = ["*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
