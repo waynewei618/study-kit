@@ -1,6 +1,13 @@
 """Reusable print rendering, validation, staged publication, and textbook archiving engine."""
 
-from .build_image_pdf import detect_black_borders, find_images, natural_sort_key
+from .build_image_pdf import (
+    build_image_pdf,
+    detect_black_borders,
+    draw_page_footer,
+    find_images,
+    natural_sort_key,
+    register_footer_font,
+)
 from .build_print_material import (
     DEFAULT_A4_POINTS,
     DEFAULT_A4_TOLERANCE,
@@ -18,8 +25,16 @@ from .build_print_material import (
     render_material,
 )
 from .fonts import RARE_HAN_FONT_FAMILY, RARE_HAN_FONT_FILENAME, rare_han_font_bytes
-from .publication import Publication, digest, fingerprint
-from .render_docx_print import STYLE_PROFILES, render_markdown, validate_docx, validate_section_layout
+from .publication import (
+    ArtifactRecord,
+    ArtifactSink,
+    HttpArtifactSink,
+    Publication,
+    PublishManifest,
+    digest,
+    fingerprint,
+)
+from .render_docx_print import STYLE_PROFILES, DocxFontConfig, render_markdown, validate_docx, validate_section_layout
 from .validate_grading_report import (
     DEFAULT_AUDIT_TOKENS,
     DEFAULT_MEDIA_SUFFIXES,
@@ -30,6 +45,8 @@ from .validate_grading_report import (
 from .validate_print_material import check_docx, check_markdown_pair, check_pdf
 
 __all__ = [
+    "ArtifactRecord",
+    "ArtifactSink",
     "DEFAULT_A4_POINTS",
     "DEFAULT_A4_TOLERANCE",
     "DEFAULT_AUDIT_TOKENS",
@@ -38,13 +55,17 @@ __all__ = [
     "DEFAULT_MEDIA_SUFFIXES",
     "DEFAULT_RENDER_KINDS",
     "DEFAULT_REVIEW_PHRASES",
+    "DocxFontConfig",
     "GradingReportConfig",
+    "HttpArtifactSink",
     "PrintLayoutConfig",
     "Publication",
+    "PublishManifest",
     "RARE_HAN_FONT_FAMILY",
     "RARE_HAN_FONT_FILENAME",
     "RenderKindSpec",
     "STYLE_PROFILES",
+    "build_image_pdf",
     "check_delivery_directory",
     "check_docx",
     "check_markdown_pair",
@@ -52,6 +73,7 @@ __all__ = [
     "compile_xelatex",
     "detect_black_borders",
     "digest",
+    "draw_page_footer",
     "find_images",
     "fingerprint",
     "inspect_pdf",
@@ -60,6 +82,7 @@ __all__ = [
     "printable_math",
     "publish",
     "rare_han_font_bytes",
+    "register_footer_font",
     "render_markdown",
     "render_material",
     "validate_docx",
@@ -67,4 +90,4 @@ __all__ = [
     "validate_section_layout",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

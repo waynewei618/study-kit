@@ -18,7 +18,7 @@ pip install -e ".[textbook]"
 
 系统依赖：
 
-- Word 转 PDF：`libreoffice-writer`
+- Word 转 PDF：`libreoffice-writer` 和 `libreoffice-math`，后者用于转换原生 Word 公式。
 - PDF 元信息与文本提取校验：`poppler-utils`（`pdfinfo`、`pdftotext`）
 - 基础字体：`fonts-dejavu-core`、`fonts-noto-cjk`
 - 可选 XeLaTeX 编译：`xelatex`
@@ -77,6 +77,52 @@ pub = Publication(
 cfg = GradingReportConfig(student="Alex")
 counts = validate_report_text(Path("report.md").read_text(encoding="utf-8"), cfg)
 ```
+
+## 发布清单与远端交付
+
+`Publication.finish()` 直发完成或 `Publication.approve()` 本地替换完成后，生成 `PublishManifest` 并按配置顺序调用 `ArtifactSink.publish(manifest, root)`。清单只列出本次经 `stage()` 或 `copy()` 提交的文件。`ArtifactRecord` 记录以 `/` 分隔的相对路径、SHA-256、字节数、MIME 类型和页数。PDF 页数来自发布前填写的 `Publication.pages`，键为同一相对路径。清单包含调用方配置的 `workspace`、`flow`、发布任务 `key`、目检码和 UTC 发布时间。直发的目检码为 `null`。
+
+`handouts(folder, pattern="[0-9][0-9][0-9]_*.pdf")` 返回相对 `folder` 的排序文件名。目检时按原 glob 重新核对，调用方可传入其他命名模式。
+
+本地提交完成时返回 `status="完成"`，`manifest_path` 指向 `pending_dir/published/` 中的 JSON。`sink_receipts` 按配置顺序记录每个 sink 的回执或错误，任一 sink 失败时 `sink_status="失败"`，其余 sink 仍会执行。即使在另一个进程中目检，仍使用准备时记录的 `workspace` 和 `flow`。调用 `approve()` 的进程负责传入实际执行交付的 sink。
+
+发布器在替换本地成品前持久化临时清单，替换成功后再将清单原子重命名为正式 JSON。临时清单写入失败时，原有成品和待发布文件可用于重试 `finish()` 或 `approve()`。如果本地替换已完成但清单重命名失败，返回 `manifest_error`，`manifest_path` 指向可读的临时清单，待目检目录保留，调用方可使用下方的 `retry()` 重传。
+
+```python
+import json
+import os
+from pathlib import Path
+
+from study_kit import HttpArtifactSink, Publication, PublishManifest
+
+root = Path("workspace")
+sink = HttpArtifactSink(
+    endpoint=os.environ["ARTIFACT_ENDPOINT"],
+    headers=json.loads(os.environ.get("ARTIFACT_HEADERS", "{}")),
+    target_root=os.environ.get("ARTIFACT_TARGET_ROOT", ""),
+)
+pub = Publication(
+    root,
+    Path("tmp_stage"),
+    allowed_roots=("outputs",),
+    pending_dir=root / "pending",
+    sinks=(sink,),
+    workspace="print",
+    flow="handout",
+)
+
+# 只重传失败的 sink，复用本地提交的文件和清单。
+def retry(manifest_path: Path) -> dict:
+    return sink.publish(PublishManifest.read(manifest_path), root)
+```
+
+HTTP 接收端接受单次 `POST multipart/form-data`。`target_root` 是目标位置文本，`manifest` 是 JSON 文件，重复的 `files` 字段各携带一个交付文件，`filename` 为清单中的相对路径。接收端成功时返回 2xx 和 JSON 对象，或返回 2xx 空响应。HTTP sink 在发出请求前检查文件大小和 SHA-256，若文件已被改写则报错。稳定的清单可供接收端在重传时去重。
+
+## 图片 PDF 和校验命令
+
+从包根导入 `build_image_pdf` 后可直接调用 `build_image_pdf(images, output_pdf)`。自定义 ReportLab 构建器可调用 `register_footer_font(font_path)` 获取字体名，再调用 `draw_page_footer(canvas, page_width, filename, page_number, total_pages, font_name=font_name)`。
+
+`python -m study_kit.validate_print_material` 支持 `--content-type` 覆盖 Markdown 学科校验，`--reference-only` 允许无题号的资料，`--odd-page-exempt-markers` 接收零个或多个空格分隔的标记，替换默认的 `最低量`。标记出现在源文时，校验器省略奇数页提醒。
 
 ## 文档
 

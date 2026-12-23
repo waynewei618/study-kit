@@ -24,7 +24,18 @@
 
 单份复习材料需要显著分块时，可在源文件中单独写 `<!-- study-blocks -->`：二级标题 `14 pt`、灰底，三级标题 `11.5 pt`、浅灰底及黑色左边线，段前 `12 pt`、段后 `6 pt`；正文仍为宋体 `10.5 pt`、1.2 倍行距，段后改为 `3 pt`。该标记不显示在成品中，仅作用于显式标注的材料，不改变其他材料的默认版式。所有材料默认自然连续排版，仅在明显必要情形下手动分页。
 
-构建器通过 `PrintLayoutConfig.profiles` 根据 `material_type` 选择排版 profile：`DEFAULT_MATERIAL_PROFILES` 中 `english` 和 `geography` 使用 `english` profile，其余使用 `standard`。两种 profile 共享 A4、字体和行距等基本约束。
+构建器通过 `PrintLayoutConfig.profiles` 根据 `material_type` 选择排版 profile。`DEFAULT_MATERIAL_PROFILES` 中 `english` 和 `geography` 使用 `english` profile，其余使用 `standard`。两种 profile 默认共享 A4、字体和行距等基本约束。
+
+可以在 `PrintLayoutConfig.profile_fonts` 中按 profile 名配置 `DocxFontConfig`，也可以为新 profile 配置字体并继承 `standard` 的段落和列表设置。字体及字号用于正文、列表和表格，标题字号随正文字号等量调整。页脚保持 `8 pt`，音标、拼音及特殊字形沿用各自的字体规则。直接调用 `render_markdown()` 和 `check_docx()` 时，两者可通过 `font=` 使用同一个配置。
+
+```python
+from study_kit import DocxFontConfig, PrintLayoutConfig
+
+layout = PrintLayoutConfig(
+    profiles={"general": "large"},
+    profile_fonts={"large": DocxFontConfig(name="Noto Serif CJK SC", size_pt=16)},
+)
+```
 
 数学表达按 [Markdown 公式规范](markdown_formula_guide.md) 使用现有渲染器支持的行内分数与 `^` 指数写法；其他复杂公式先确认渲染支持，再用临时样例验证。
 

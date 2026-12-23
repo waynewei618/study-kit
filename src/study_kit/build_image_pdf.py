@@ -72,7 +72,8 @@ def find_images(input_dir: Path) -> list[Path]:
     return sorted(images, key=natural_sort_key)
 
 
-def _register_footer_font(font_path: Path | None) -> str:
+def register_footer_font(font_path: Path | None = None) -> str:
+    """Register the ReportLab footer font and return its name for drawing."""
     candidate = font_path if font_path is not None else DEFAULT_CHINESE_FONT_PATH
     if candidate.is_file():
         pdfmetrics.registerFont(TTFont("PrintChinese", str(candidate), subfontIndex=0))
@@ -80,6 +81,23 @@ def _register_footer_font(font_path: Path | None) -> str:
     if FALLBACK_CID_FONT not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(UnicodeCIDFont(FALLBACK_CID_FONT))
     return FALLBACK_CID_FONT
+
+
+def draw_page_footer(
+    pdf: canvas.Canvas,
+    page_width: float,
+    filename: str,
+    page_number: int,
+    total_pages: int,
+    *,
+    font_name: str,
+) -> None:
+    """Draw the centered print footer on the current ReportLab page."""
+    pdf.saveState()
+    pdf.setFont(font_name, 8)
+    pdf.setFillColorRGB(0.2, 0.2, 0.2)
+    pdf.drawCentredString(page_width / 2, 0.9 * cm, f"{filename} | 第 {page_number} 页 / 共 {total_pages} 页")
+    pdf.restoreState()
 
 
 def build_image_pdf(
@@ -97,7 +115,7 @@ def build_image_pdf(
     if not images:
         raise ValueError("未找到任何图片文件")
 
-    font_name = _register_footer_font(font_path)
+    font_name = register_footer_font(font_path)
 
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
     pdf = canvas.Canvas(str(output_pdf), pagesize=A4)
@@ -139,12 +157,7 @@ def build_image_pdf(
             height=height,
         )
 
-        # 规范页脚：<文件名>.pdf | 第 x 页 / 共 y 页
-        pdf.setFont(font_name, 8)
-        pdf.setFillColorRGB(0.2, 0.2, 0.2)
-        footer_text = f"{output_pdf.name} | 第 {page_number} 页 / 共 {total_pages} 页"
-        pdf.drawCentredString(page_width / 2, 0.9 * cm, footer_text)
-
+        draw_page_footer(pdf, page_width, output_pdf.name, page_number, total_pages, font_name=font_name)
         pdf.showPage()
 
     pdf.save()

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import re
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from docx import Document
@@ -101,6 +102,23 @@ STYLE_PROFILES = {
         "body_after": 0,
     },
 }
+
+
+@dataclass(frozen=True)
+class DocxFontConfig:
+    """Normal style font and body size shared by rendering and validation."""
+
+    name: str = "宋体"
+    size_pt: float = 10.5
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValueError("DOCX font name must not be empty")
+        if self.size_pt <= 0 or self.size_pt % 0.5:
+            raise ValueError("DOCX font size must be a positive multiple of 0.5 pt")
+
+
+DEFAULT_DOCX_FONT = DocxFontConfig()
 
 
 def parse_args() -> argparse.Namespace:
@@ -240,7 +258,7 @@ def set_paragraph_shading(paragraph, fill: str) -> None:
         p_pr.insert(p_pr.index(spacing), shd)
 
 
-def configure_document(doc: Document, filename: str) -> None:
+def configure_document(doc: Document, filename: str, *, font: DocxFontConfig = DEFAULT_DOCX_FONT) -> None:
     zoom = doc.settings.element.find(qn("w:zoom"))
     if zoom is not None:
         zoom.set(qn("w:percent"), "100")
@@ -256,9 +274,9 @@ def configure_document(doc: Document, filename: str) -> None:
     section.footer_distance = Cm(1.27)
 
     style = doc.styles["Normal"]
-    style.font.name = "宋体"
-    style.font.size = Pt(10.5)
-    style._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+    style.font.name = font.name
+    style.font.size = Pt(font.size_pt)
+    style._element.rPr.rFonts.set(qn("w:eastAsia"), font.name)
     style.paragraph_format.line_spacing = 1.2
     style.paragraph_format.space_before = Pt(0)
     style.paragraph_format.space_after = Pt(0)
@@ -291,7 +309,11 @@ def configure_document(doc: Document, filename: str) -> None:
         set_run_font(run, size_pt=size)
 
 
-def add_inline_runs(paragraph, text: str, *, size_pt: float = 10.5, default_bold: bool = False) -> None:
+def add_inline_runs(paragraph, text: str, *, size_pt: float | None = None, default_bold: bool = False) -> None:
+    normal_font = paragraph.part.document.styles["Normal"].font
+    font_name = normal_font.name or DEFAULT_DOCX_FONT.name
+    if size_pt is None:
+        size_pt = normal_font.size.pt if normal_font.size is not None else DEFAULT_DOCX_FONT.size_pt
     pos = 0
     for match in INLINE_RE.finditer(text):
         if match.start() > pos:
@@ -300,29 +322,30 @@ def add_inline_runs(paragraph, text: str, *, size_pt: float = 10.5, default_bold
                 text[pos : match.start()],
                 size_pt=size_pt,
                 bold=default_bold,
+                font=font_name,
             )
         token = match.group(0)
         if token.startswith(("<ruby>", "<pinyin>")):
-            add_pinyin_runs(paragraph, token)
+            add_pinyin_runs(paragraph, token, font=font_name)
         elif token.startswith("<phonetics>"):
             add_text_runs(paragraph, token[11:-12], size_pt=16, bold=False, font="DejaVu Sans")
         elif token.startswith("<han>"):
-            add_text_runs(paragraph, token[5:-6], size_pt=16, bold=False)
+            add_text_runs(paragraph, token[5:-6], size_pt=16, bold=False, font=font_name)
         elif token.startswith("**"):
-            add_text_runs(paragraph, token[2:-2], size_pt=size_pt, bold=True)
+            add_text_runs(paragraph, token[2:-2], size_pt=size_pt, bold=True, font=font_name)
         elif token.startswith("`"):
-            add_math_runs(paragraph, token[1:-1], size_pt=size_pt, bold=default_bold)
+            add_math_runs(paragraph, token[1:-1], size_pt=size_pt, bold=default_bold, east_asia_font=font_name)
         elif token.startswith("〔"):
             run_count = len(paragraph.runs)
-            add_text_runs(paragraph, token[1:-1], size_pt=size_pt, bold=default_bold)
+            add_text_runs(paragraph, token[1:-1], size_pt=size_pt, bold=default_bold, font=font_name)
             for run in paragraph.runs[run_count:]:
                 run.underline = True
         pos = match.end()
     if pos < len(text):
-        add_text_runs(paragraph, text[pos:], size_pt=size_pt, bold=default_bold)
+        add_text_runs(paragraph, text[pos:], size_pt=size_pt, bold=default_bold, font=font_name)
 
 
-def add_pinyin_runs(paragraph, token: str) -> None:
+def add_pinyin_runs(paragraph, token: str, *, font: str = DEFAULT_DOCX_FONT.name) -> None:
     """Render an explicitly checked Han/syllable pair; never infer readings."""
     match = PINYIN_RE.fullmatch(token)
     if match is None:
@@ -345,6 +368,7 @@ def add_pinyin_runs(paragraph, token: str) -> None:
             "\u2060（" + "\u2060".join(han) + "）\u2060",
             size_pt=16,
             bold=False,
+            font=font,
         )
         return
     for index, (char, syllable) in enumerate(zip(han, syllables)):
@@ -363,13 +387,13 @@ def add_pinyin_runs(paragraph, token: str) -> None:
             element.set(qn("w:val"), value)
             properties.append(element)
         ruby.append(properties)
-        for name, value, size, font in (
+        for name, value, size, run_font in (
             ("rt", "\u2009" + syllable + "\u2009", 12, "DejaVu Sans"),
-            ("rubyBase", char, 16, "宋体"),
+            ("rubyBase", char, 16, font),
         ):
             content = OxmlElement(f"w:{name}")
             run = paragraph.add_run(value)
-            set_run_font(run, size_pt=size, font=font)
+            set_run_font(run, size_pt=size, font=run_font)
             content.append(run._r)
             ruby.append(content)
         paragraph.add_run()._r.append(ruby)
@@ -459,7 +483,9 @@ def add_omml_fraction(paragraph, numerator: str, denominator: str, *, size_pt: f
     paragraph._p.append(math)
 
 
-def add_math_runs(paragraph, text: str, *, size_pt: float, bold: bool) -> None:
+def add_math_runs(
+    paragraph, text: str, *, size_pt: float, bold: bool, east_asia_font: str = DEFAULT_DOCX_FONT.name
+) -> None:
     """Render numeric or algebraic a/b tokens in inline-code math as stacked fractions."""
     # 一整段行内分数可以含小数、相乘的括号因子，例如 `((x-y)(x+y))/(1.5x)`。
     pair = re.fullmatch(r"\(([^/]+)\)/\(([^/]+)\)", text)
@@ -475,7 +501,7 @@ def add_math_runs(paragraph, text: str, *, size_pt: float, bold: bool) -> None:
                 size_pt=size_pt,
                 bold=bold,
                 font="Arial",
-                east_asia_font="宋体",
+                east_asia_font=east_asia_font,
             )
         add_omml_fraction(paragraph, match.group(1), match.group(2), size_pt=size_pt)
         position = match.end()
@@ -486,7 +512,7 @@ def add_math_runs(paragraph, text: str, *, size_pt: float, bold: bool) -> None:
             size_pt=size_pt,
             bold=bold,
             font="Arial",
-            east_asia_font="宋体",
+            east_asia_font=east_asia_font,
         )
 
 
@@ -494,7 +520,7 @@ def add_paragraph(
     doc: Document,
     text: str = "",
     *,
-    size_pt: float = 10.5,
+    size_pt: float | None = None,
     bold: bool = False,
     align=None,
     before: float = 0,
@@ -512,7 +538,8 @@ def add_paragraph(
     if indent_left_cm is not None:
         paragraph.paragraph_format.left_indent = Cm(indent_left_cm)
     if indent_first_line:
-        paragraph.paragraph_format.first_line_indent = Pt(size_pt * 2)
+        normal_size = doc.styles["Normal"].font.size or Pt(DEFAULT_DOCX_FONT.size_pt)
+        paragraph.paragraph_format.first_line_indent = 2 * (normal_size if size_pt is None else Pt(size_pt))
     paragraph.paragraph_format.keep_with_next = keep_with_next
     if shade is not None:
         set_paragraph_shading(paragraph, shade)
@@ -534,8 +561,7 @@ def add_answer_space(doc: Document, line_count: int) -> None:
         paragraph = doc.add_paragraph()
         set_paragraph_base(paragraph, line_spacing=1.2)
         paragraph.paragraph_format.keep_with_next = index < line_count - 1
-        run = paragraph.add_run("\u00a0")
-        set_run_font(run)
+        add_inline_runs(paragraph, "\u00a0")
 
 
 def table_cells(line: str) -> list[str]:
@@ -669,12 +695,15 @@ def add_markdown_table(
     return visible_number
 
 
-def render_markdown(source: Path, output: Path, *, profile_name: str = "standard") -> str:
-    if profile_name not in STYLE_PROFILES:
+def render_markdown(
+    source: Path, output: Path, *, profile_name: str = "standard", font: DocxFontConfig | None = None
+) -> str:
+    if profile_name not in STYLE_PROFILES and font is None:
         raise ValueError(f"unknown style profile: {profile_name}")
+    font = font or DEFAULT_DOCX_FONT
     text = source.read_text(encoding="utf-8")
     study_blocks = STUDY_BLOCKS_MARKER in text.splitlines()
-    profile = STYLE_PROFILES[profile_name].copy()
+    profile = STYLE_PROFILES.get(profile_name, STYLE_PROFILES["standard"]).copy()
     if study_blocks:
         profile.update(
             title_size=16,
@@ -696,7 +725,8 @@ def render_markdown(source: Path, output: Path, *, profile_name: str = "standard
     title = markdown_title(text, "child Markdown")
 
     doc = Document()
-    configure_document(doc, f"{output.stem}.pdf")
+    configure_document(doc, f"{output.stem}.pdf", font=font)
+    heading_size_offset = font.size_pt - DEFAULT_DOCX_FONT.size_pt
 
     visible_question_number = 0
     table_end = 0
@@ -796,7 +826,7 @@ def render_markdown(source: Path, output: Path, *, profile_name: str = "standard
             add_paragraph(
                 doc,
                 stripped.removeprefix("# ").strip(),
-                size_pt=profile["title_size"],
+                size_pt=profile["title_size"] + heading_size_offset,
                 bold=True,
                 align=WD_ALIGN_PARAGRAPH.CENTER,
                 after=profile["title_after"],
@@ -807,7 +837,7 @@ def render_markdown(source: Path, output: Path, *, profile_name: str = "standard
             add_paragraph(
                 doc,
                 stripped.removeprefix("## ").strip(),
-                size_pt=profile["h2_size"],
+                size_pt=profile["h2_size"] + heading_size_offset,
                 bold=True,
                 before=profile["h2_before"],
                 after=profile["h2_after"],
@@ -828,7 +858,7 @@ def render_markdown(source: Path, output: Path, *, profile_name: str = "standard
             paragraph = add_paragraph(
                 doc,
                 heading_text,
-                size_pt=profile["h3_size"],
+                size_pt=profile["h3_size"] + heading_size_offset,
                 bold=True,
                 before=profile["h3_before"],
                 after=profile["h3_after"],
