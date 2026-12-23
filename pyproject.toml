@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "study-kit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reusable print rendering, validation, staged publication, and textbook archiving engine."
 readme = "README.md"
 requires-python = ">=3.11"

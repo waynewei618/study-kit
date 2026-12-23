@@ -32,6 +32,8 @@ from .print_validation_common import (
 )
 from .render_docx_print import (
     CHINESE_SECTION_RE,
+    DEFAULT_DOCX_FONT,
+    DocxFontConfig,
     FRACTION_RE,
     MATCHING_TABLE_MARKER,
     PAGE_ORIENTATIONS,
@@ -45,6 +47,7 @@ from .render_docx_print import (
 
 DEFAULT_A4_POINTS: tuple[float, float] = (595.28, 841.89)
 DEFAULT_A4_TOLERANCE: float = 2.0
+DEFAULT_ODD_PAGE_EXEMPT_MARKERS = ("最低量",)
 DEFAULT_MATERIAL_PROFILES: dict[str, str] = {
     "general": "standard",
     "chinese": "standard",
@@ -72,11 +75,19 @@ MarkdownExtraChecker = Callable[[Path, Path, str, str, list[str]], list[str]]
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate one print material.")
     parser.add_argument("--material-type", choices=sorted(DEFAULT_MATERIAL_PROFILES), required=True)
+    parser.add_argument("--content-type", choices=sorted(DEFAULT_MATERIAL_PROFILES), help="Override the Markdown content checks.")
+    parser.add_argument("--reference-only", action="store_true", help="Allow reference Markdown without questions.")
     parser.add_argument("--source-md", type=Path, required=True)
     parser.add_argument("--answer-md", type=Path, required=True)
     parser.add_argument("--docx", type=Path, required=True)
     parser.add_argument("--pdf", type=Path, required=True)
     parser.add_argument("--max-pages", type=int, default=None)
+    parser.add_argument(
+        "--odd-page-exempt-markers",
+        nargs="*",
+        action="extend",
+        help="Replace the markers that suppress odd-page warnings. Pass no values to always warn on odd page counts.",
+    )
     parser.add_argument(
         "--ignore-term",
         action="append",
@@ -238,7 +249,7 @@ def check_markdown_pair(
     return messages
 
 
-def check_docx(path: Path, expected_title: str) -> list[str]:
+def check_docx(path: Path, expected_title: str, *, font: DocxFontConfig = DEFAULT_DOCX_FONT) -> list[str]:
     path = require_file(path)
     doc = Document(path)
     if not doc.sections:
@@ -257,15 +268,15 @@ def check_docx(path: Path, expected_title: str) -> list[str]:
                     raise RuntimeError(f"{path} table cell widths disagree with its column grid")
 
     normal = doc.styles["Normal"]
-    if normal.font.name != "宋体":
-        raise RuntimeError(f"{path} Normal style font is not 宋体")
-    if normal.font.size is None or round(normal.font.size.pt, 1) != 10.5:
-        raise RuntimeError(f"{path} Normal style font size is not 10.5 pt")
+    if normal.font.name != font.name:
+        raise RuntimeError(f"{path} Normal style font is not {font.name}")
+    if normal.font.size is None or normal.font.size.pt != font.size_pt:
+        raise RuntimeError(f"{path} Normal style font size is not {font.size_pt:g} pt")
     if normal.paragraph_format.line_spacing != 1.2:
         raise RuntimeError(f"{path} Normal style line spacing is not 1.2")
     if expected_title not in "\n".join(paragraph.text for paragraph in doc.paragraphs):
         raise RuntimeError(f"{path} is missing the Markdown title")
-    return [f"DOCX OK: {path} (A4, 宋体五号, 1.2 倍行距)"]
+    return [f"DOCX OK: {path} (A4, {font.name} {font.size_pt:g} pt, 1.2 倍行距)"]
 
 
 def check_pdf_page_layout(
@@ -394,7 +405,7 @@ def check_pdf(
     ignored_terms: Iterable[str] = (),
     a4_points: tuple[float, float] = DEFAULT_A4_POINTS,
     tolerance: float = DEFAULT_A4_TOLERANCE,
-    odd_page_exempt_markers: Iterable[str] = ("最低量",),
+    odd_page_exempt_markers: Iterable[str] = DEFAULT_ODD_PAGE_EXEMPT_MARKERS,
 ) -> list[str]:
     messages: list[str] = []
     path = require_file(path)
@@ -478,7 +489,9 @@ def main() -> None:
     answer = require_file(args.answer_md)
     source_text = source.read_text(encoding="utf-8")
     title = markdown_title(source_text, "child Markdown")
-    messages = check_markdown_pair(source, answer, args.material_type)
+    messages = check_markdown_pair(
+        source, answer, args.material_type, content_type=args.content_type, reference_only=args.reference_only
+    )
     messages.extend(check_docx(args.docx, title))
     messages.extend(
         check_pdf(
@@ -487,6 +500,11 @@ def main() -> None:
             source_text,
             args.max_pages,
             ignored_terms=args.ignore_term,
+            odd_page_exempt_markers=(
+                DEFAULT_ODD_PAGE_EXEMPT_MARKERS
+                if args.odd_page_exempt_markers is None
+                else args.odd_page_exempt_markers
+            ),
         )
     )
     for message in messages:

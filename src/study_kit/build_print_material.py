@@ -14,10 +14,10 @@ from xml.sax.saxutils import escape
 
 import fitz
 
-from . import build_image_pdf
+from .build_image_pdf import build_image_pdf, find_images
 from .fonts import RARE_HAN_FONT_FILENAME, rare_han_font_bytes
 from .print_validation_common import markdown_title, pdf_page_bodies, pdf_text
-from .render_docx_print import FRACTION_RE, render_markdown
+from .render_docx_print import DEFAULT_DOCX_FONT, FRACTION_RE, DocxFontConfig, render_markdown
 from .validate_print_material import (
     DEFAULT_A4_POINTS,
     DEFAULT_A4_TOLERANCE,
@@ -60,6 +60,7 @@ class PrintLayoutConfig:
     kinds: Mapping[str, RenderKindSpec] = field(default_factory=lambda: dict(DEFAULT_RENDER_KINDS))
     ignored_terms: tuple[str, ...] = ()
     label_pattern: str = r"\\newlabel\{book(\d+)\}\{\{[^}]*\}\{(\d+)\}"
+    profile_fonts: Mapping[str, DocxFontConfig] = field(default_factory=dict)
 
 
 DEFAULT_LAYOUT_CONFIG = PrintLayoutConfig()
@@ -274,9 +275,10 @@ def render_material(
         title = markdown_title(text, "打印稿")
         docx = pdf.with_suffix(".docx")
         profile_name = cfg.profiles[material_type]
+        font = cfg.profile_fonts.get(profile_name)
         max_pages = cfg.max_pages.get(material_type)
-        render_markdown(source, docx, profile_name=profile_name)
-        check_docx(docx, title)
+        render_markdown(source, docx, profile_name=profile_name, font=font)
+        check_docx(docx, title, font=font or DEFAULT_DOCX_FONT)
         with tempfile.TemporaryDirectory(dir=pdf.parent) as tmp:
             temp = Path(tmp)
             subprocess.run(
@@ -313,8 +315,8 @@ def render_material(
             tex = source
         compile_xelatex(tex, pdf, spec.passes, label_pattern=cfg.label_pattern)
     elif renderer == "image":
-        images = build_image_pdf.find_images(source)
-        build_image_pdf.build_image_pdf(images, pdf, title=pdf.stem, **(image_options or {}))
+        images = find_images(source)
+        build_image_pdf(images, pdf, title=pdf.stem, **(image_options or {}))
     else:
         raise ValueError(f"未知排版方式 {renderer}")
     return inspect_pdf(pdf, renderer, a4_points=cfg.a4_points, tolerance=cfg.tolerance)

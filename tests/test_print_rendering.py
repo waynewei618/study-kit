@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import unittest
 import zipfile
 from pathlib import Path
@@ -13,6 +14,7 @@ import pytest
 from docx import Document
 
 from study_kit import (
+    DocxFontConfig,
     PrintLayoutConfig,
     RARE_HAN_FONT_FAMILY,
     RenderKindSpec,
@@ -201,6 +203,61 @@ def test_render_material_supports_custom_tex_builder_hook(tmp_path: Path) -> Non
     assert calls == [(src, pdf.with_suffix(".tex"), pdf.with_suffix(".md"))]
     compile_mock.assert_called_once_with(pdf.with_suffix(".tex"), pdf, 2, label_pattern=layout.label_pattern)
     inspect_mock.assert_called_once()
+
+
+@unittest.skipUnless(
+    HAS_LIBREOFFICE_AND_POPPLER,
+    "LibreOffice and Poppler are required for end-to-end build tests",
+)
+def test_render_material_uses_the_selected_profile_font(tmp_path: Path) -> None:
+    source = tmp_path / "large.md"
+    source.write_text(
+        "# Large print\n\n最低量\n\nRead the **first** word aloud.\n\n| Letter | Word |\n| --- | --- |\n| A | Apple |\n",
+        encoding="utf-8",
+    )
+    pdf = tmp_path / "large.pdf"
+    font = DocxFontConfig(name="DejaVu Sans", size_pt=16)
+    layout = PrintLayoutConfig(profiles={"general": "large"}, profile_fonts={"large": font})
+
+    assert builder.render_material("document", source, pdf, layout=layout) == 1
+    path = pdf.with_suffix(".docx")
+    validator.check_docx(path, "Large print", font=font)
+    with pytest.raises(RuntimeError, match="font size is not 10.5 pt"):
+        validator.check_docx(path, "Large print", font=DocxFontConfig(name=font.name))
+    with pytest.raises(RuntimeError, match="font is not 宋体"):
+        validator.check_docx(path, "Large print")
+    doc = Document(path)
+    assert doc.paragraphs[0].runs[0].font.size.pt > font.size_pt
+    runs = doc.paragraphs[-1].runs + doc.tables[0].cell(1, 1).paragraphs[0].runs
+    assert all(run.font.name == font.name and run.font.size.pt == font.size_pt for run in runs)
+
+
+@unittest.skipUnless(
+    HAS_LIBREOFFICE_AND_POPPLER,
+    "LibreOffice and Poppler are required for end-to-end build tests",
+)
+def test_validation_cli_supports_reference_content_and_odd_page_markers(tmp_path: Path) -> None:
+    source, answer = _write_pair(
+        tmp_path,
+        "# Book price guide\n\nExample booklet: the suggested price is $10.\n",
+        "# Reference notes\n\nSee the guide.\n",
+    )
+    pdf = tmp_path / "guide.pdf"
+    assert builder.render_material("document", source, pdf, content_type="english") == 1
+    command = [
+        sys.executable, "-m", "study_kit.validate_print_material",
+        "--material-type", "general", "--content-type", "english", "--reference-only",
+        "--source-md", str(source), "--answer-md", str(answer),
+        "--docx", str(pdf.with_suffix(".docx")), "--pdf", str(pdf),
+    ]
+    run = subprocess.run(
+        [*command, "--odd-page-exempt-markers", "booklet", "quick reference"], capture_output=True, text=True, check=True
+    )
+    assert "MARKDOWN OK: 0 paired question(s)" in run.stdout
+    assert "PDF OK" in run.stdout
+    assert "odd page count" not in run.stdout
+    default_run = subprocess.run(command, capture_output=True, text=True, check=True)
+    assert "odd page count" in default_run.stdout
 
 
 @unittest.skipUnless(
