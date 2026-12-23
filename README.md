@@ -86,6 +86,8 @@ counts = validate_report_text(Path("report.md").read_text(encoding="utf-8"), cfg
 
 本地提交完成时返回 `status="完成"`，`manifest_path` 指向 `pending_dir/published/` 中的 JSON。`sink_receipts` 按配置顺序记录每个 sink 的回执或错误，任一 sink 失败时 `sink_status="失败"`，其余 sink 仍会执行。即使在另一个进程中目检，仍使用准备时记录的 `workspace` 和 `flow`。调用 `approve()` 的进程负责传入实际执行交付的 sink。
 
+发布器在替换本地成品前持久化临时清单，替换成功后再将清单原子重命名为正式 JSON。临时清单写入失败时，原有成品和待发布文件可用于重试 `finish()` 或 `approve()`。如果本地替换已完成但清单重命名失败，返回 `manifest_error`，`manifest_path` 指向可读的临时清单，待目检目录保留，调用方可使用下方的 `retry()` 重传。
+
 ```python
 import json
 import os

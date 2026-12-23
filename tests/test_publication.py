@@ -6,7 +6,7 @@ from email import policy
 from email.parser import BytesParser
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -125,6 +125,83 @@ def test_approve_accepts_pending_manifest_from_previous_version(tmp_path: Path) 
     result = pub.approve("sample", approval)
     assert target.read_bytes() == b"approved"
     assert PublishManifest.read(Path(result["manifest_path"])).artifacts[0].pages == 1
+
+
+@pytest.mark.parametrize("needs_approval", [False, True], ids=["direct", "approval"])
+def test_manifest_write_failure_leaves_the_publication_retryable(tmp_path: Path, needs_approval: bool) -> None:
+    root = tmp_path / "workspace"
+    pending = tmp_path / "pending"
+    target = root / "outputs" / ("sample.pdf" if needs_approval else "sample.txt")
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"previous")
+    sink = Mock(spec=ArtifactSink)
+    sink.publish.return_value = {"received": 1}
+    pub = Publication(root, tmp_path / "stage", allowed_roots=("outputs",), pending_dir=pending, sinks=(sink,))
+    staged = pub.stage(target)
+    staged.write_bytes(b"final")
+    approval = None
+    if needs_approval:
+        pub.pages["outputs/sample.pdf"] = 1
+        preview = pub.finish("sample", {})
+        approval = preview["approval"]
+        staged = Path(preview["directory"]) / "outputs/sample.pdf"
+
+    def commit():
+        if approval is not None:
+            return pub.approve("sample", approval)
+        return pub.finish("sample", {})
+
+    with patch("study_kit.publication.os.fsync", side_effect=OSError("cannot persist manifest")):
+        with pytest.raises(OSError, match="cannot persist manifest"):
+            commit()
+
+    sink.publish.assert_not_called()
+    assert target.read_bytes() == b"previous"
+    assert staged.read_bytes() == b"final"
+    assert list((pending / "published").iterdir()) == []
+
+    result = commit()
+    manifest_path = Path(result["manifest_path"])
+    manifest = PublishManifest.read(manifest_path)
+    assert manifest_path.suffix == ".json"
+    assert target.read_bytes() == b"final"
+    assert not staged.exists()
+    assert manifest.approval == approval
+    sink.publish.assert_called_once_with(manifest, root)
+
+
+def test_manifest_rename_failure_preserves_replay_data_and_pending_review(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "workspace"
+    pending = tmp_path / "pending"
+    target = root / "outputs" / "sample.pdf"
+    sink = Mock(spec=ArtifactSink)
+    pub = Publication(root, tmp_path / "stage", allowed_roots=("outputs",), pending_dir=pending, sinks=(sink,))
+    pub.stage(target).write_bytes(b"final")
+    pub.pages["outputs/sample.pdf"] = 1
+    preview = pub.finish("sample", {})
+
+    original_replace = Path.replace
+
+    def replace(path, destination):
+        if path.suffix == ".pending":
+            assert target.read_bytes() == b"final"
+            raise OSError("cannot rename manifest")
+        return original_replace(path, destination)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, "replace", replace)
+        result = pub.approve("sample", preview["approval"])
+
+    assert result["status"] == "完成"
+    assert result["sink_status"] == "失败"
+    assert result["manifest_error"] == "cannot rename manifest"
+    sink.publish.assert_not_called()
+    assert Path(preview["directory"]).is_dir()
+    manifest_path = Path(result["manifest_path"])
+    assert list((pending / "published").iterdir()) == [manifest_path]
+    manifest = PublishManifest.read(manifest_path)
+    assert manifest.approval == preview["approval"]
+    assert manifest.artifacts[0].sha256 == digest(target)
 
 
 def test_http_sink_posts_only_listed_artifacts_and_rejects_changed_files(tmp_path: Path, monkeypatch) -> None:

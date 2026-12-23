@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import shutil
 from collections.abc import Collection, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from io import BytesIO
@@ -233,9 +234,8 @@ class Publication:
                 artifacts.append(_artifact_record(rel, src, sha))
         result["files"] = list(outputs)
         if not self.pages:
-            publish(self.files, self.temp)
-            return self._deliver(
-                dict(result, status="完成"), key, tuple(artifacts), workspace=self.workspace, flow=self.flow
+            return self._commit_delivery(
+                self.files, result, key, tuple(artifacts), workspace=self.workspace, flow=self.flow
             )
         data = dict(
             key=key,
@@ -300,10 +300,9 @@ class Publication:
                 raise ValueError(f"待发布文件与验收清单不一致 {rel}")
             files[dest] = copy
             artifacts.append(_artifact_record(rel_path.as_posix(), copy, sha, data["pages"].get(rel)))
-        publish(files, self.temp)
-        shutil.rmtree(directory)
-        return self._deliver(
-            dict(data["result"], status="完成", pages=data["pages"]),
+        return self._commit_delivery(
+            files,
+            dict(data["result"], pages=data["pages"]),
             key,
             tuple(artifacts),
             workspace=data.get("workspace", self.workspace),
@@ -311,8 +310,9 @@ class Publication:
             approval=token,
         )
 
-    def _deliver(
+    def _commit_delivery(
         self,
+        files: dict[Path, Path],
         result: dict,
         key: str,
         artifacts: tuple[ArtifactRecord, ...],
@@ -332,7 +332,29 @@ class Publication:
         published = self.pending / "published"
         published.mkdir(parents=True, exist_ok=True)
         manifest_path = published / f"{uuid4().hex}.json"
-        manifest_path.write_text(manifest.to_json(), encoding="utf-8")
+        prepared = manifest_path.with_suffix(".json.pending")
+        try:
+            with prepared.open("x", encoding="utf-8") as stream:
+                stream.write(manifest.to_json())
+                stream.flush()
+                os.fsync(stream.fileno())
+            publish(files, self.temp)
+        except BaseException:
+            with suppress(OSError):
+                prepared.unlink(missing_ok=True)
+            raise
+
+        result = dict(result, status="完成")
+        try:
+            prepared.replace(manifest_path)
+        except OSError as exc:
+            return dict(result, manifest_path=str(prepared), manifest_error=str(exc), sink_status="失败", sink_receipts=[])
+
+        if approval is not None:
+            try:
+                shutil.rmtree(self.pending / approval)
+            except OSError as exc:
+                result["cleanup_error"] = str(exc)
         receipts = []
         for sink in self.sinks:
             try:
