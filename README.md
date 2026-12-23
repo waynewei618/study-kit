@@ -127,10 +127,10 @@ HTTP 接收端接受单次 `POST multipart/form-data`。`target_root` 是目标�
 
 ## 本机打印
 
-安装并启动 CUPS，先在路由器 DHCP 设置中为打印机的 MAC 地址保留 IP，再建立指向该 IP 的本机队列。IPP 路径因设备而异，应先查看打印机文档或发现结果。支持 IPP Everywhere 的设备可使用如下命令（需要打印机管理权限）：
+安装并启动 CUPS。可以用打印机提供的局域网主机名（例如 mDNS 的 `.local` 名称）建立队列：IP 地址改变时，系统会重新解析名称，无须修改队列；这依赖局域网名称解析正常工作。也可以在路由器 DHCP 设置中为打印机的 MAC 地址保留 IP，再使用该 IP。IPP 路径和主机名因设备而异，应先查看打印机文档或发现结果。支持 IPP Everywhere 的设备可使用如下命令（需要打印机管理权限）：
 
 ```bash
-lpadmin -p office -E -v ipp://PRINTER_IP/ipp/print -m everywhere
+lpadmin -p office -E -v ipp://PRINTER_HOST/ipp/print -m everywhere
 lpstat -v
 python -m study_kit.print_pdf document.pdf --printer office --copies 1
 lpstat -o office
