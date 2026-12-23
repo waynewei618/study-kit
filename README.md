@@ -18,7 +18,7 @@ pip install -e ".[textbook]"
 
 系统依赖：
 
-- Word 转 PDF：`libreoffice-writer`
+- Word 转 PDF：`libreoffice-writer` 和 `libreoffice-math`，后者用于转换原生 Word 公式。
 - PDF 元信息与文本提取校验：`poppler-utils`（`pdfinfo`、`pdftotext`）
 - 基础字体：`fonts-dejavu-core`、`fonts-noto-cjk`
 - 可选 XeLaTeX 编译：`xelatex`

@@ -373,16 +373,7 @@ def test_stacked_fractions_and_blank_middle_page(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     answer.write_text("# 正规分数测试答案\n\n[Q01] `12/5 a^2`。\n[Q02] 8；x＝2 或 x＝1 或 x＝-3。\n", encoding="utf-8")
-    try:
-        _build_pair(source, answer, "general")
-    except RuntimeError:
-        failed_pdf = root1 / "_tmp" / "正规分数测试.pdf"
-        print("PDF DEFAULT", repr(validator.pdf_text(failed_pdf)))
-        for option in ("-raw", "-layout"):
-            print("PDF", option, repr(validator.run_command(["pdftotext", option, str(failed_pdf), "-"]).stdout))
-        with builder.fitz.open(failed_pdf) as doc:
-            print("PDF PYMUPDF", [page.get_text() for page in doc])
-        raise
+    _build_pair(source, answer, "general")
     assert (root1 / "正规分数测试.pdf").is_file()
 
     root2 = tmp_path / "blank"
