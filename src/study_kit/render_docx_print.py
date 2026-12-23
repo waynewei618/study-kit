@@ -561,7 +561,7 @@ def add_answer_space(doc: Document, line_count: int) -> None:
         paragraph = doc.add_paragraph()
         set_paragraph_base(paragraph, line_spacing=1.2)
         paragraph.paragraph_format.keep_with_next = index < line_count - 1
-        paragraph.add_run("\u00a0")
+        add_inline_runs(paragraph, "\u00a0")
 
 
 def table_cells(line: str) -> list[str]:
