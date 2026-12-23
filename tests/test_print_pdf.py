@@ -25,7 +25,7 @@ def test_submit_pdf_and_report_job(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("LP_LOG", str(log))
     result = subprocess.run(
         [sys.executable, "-m", "study_kit.print_pdf", str(pdf), "--printer", "office",
-         "--copies", "2", "--sides", "two-sided-long-edge"],
+         "--copies", "2"],
         capture_output=True, text=True, check=True,
     )
     assert result.stdout.strip() == "office-42"

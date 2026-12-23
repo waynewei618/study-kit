@@ -14,7 +14,7 @@ def print_pdf(
     *,
     printer: str,
     copies: int = 1,
-    sides: str = "one-sided",
+    sides: str = "two-sided-long-edge",
 ) -> str:
     """Submit a PDF once and return the CUPS job ID, without waiting for printing."""
     path = Path(path).resolve()
@@ -48,7 +48,7 @@ def main() -> None:
     parser.add_argument(
         "--sides",
         choices=("one-sided", "two-sided-long-edge", "two-sided-short-edge"),
-        default="one-sided",
+        default="two-sided-long-edge",
     )
     args = parser.parse_args()
     try:

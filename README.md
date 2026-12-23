@@ -132,11 +132,11 @@ HTTP 接收端接受单次 `POST multipart/form-data`。`target_root` 是目标�
 ```bash
 lpadmin -p office -E -v ipp://PRINTER_IP/ipp/print -m everywhere
 lpstat -v
-python -m study_kit.print_pdf document.pdf --printer office --copies 1 --sides two-sided-long-edge
+python -m study_kit.print_pdf document.pdf --printer office --copies 1
 lpstat -o office
 ```
 
-也可调用 `from study_kit.print_pdf import print_pdf`，例如 `print_pdf(Path("document.pdf"), printer="office")`。`sides` 支持 `one-sided`、`two-sided-long-edge` 和 `two-sided-short-edge`，默认单面。打印机和队列必须支持选定选项。返回值是 CUPS 作业编号，表示任务已提交，不代表纸张已打印；可用 `lpstat -W completed -o office` 查看已完成作业。提交失败不会自动重试；若提交结果不明确，先检查队列，避免重复打印。
+也可调用 `from study_kit.print_pdf import print_pdf`，例如 `print_pdf(Path("document.pdf"), printer="office")`。`sides` 支持 `one-sided`、`two-sided-long-edge` 和 `two-sided-short-edge`，默认双面长边翻页。页面方向交给 CUPS 根据 PDF 和队列设置处理，不强制横向或纵向；打印机和队列必须支持选定选项。返回值是 CUPS 作业编号，表示任务已提交，不代表纸张已打印；可用 `lpstat -W completed -o office` 查看已完成作业。提交失败不会自动重试；若提交结果不明确，先检查队列，避免重复打印。
 
 ## 文档
 
