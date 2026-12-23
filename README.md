@@ -27,6 +27,7 @@ pip install -e ".[textbook]"
 
 - `study_kit.render_docx_print`：Markdown → A4 DOCX 渲染器（宋体五号、1.2 倍行距、原生表格、OMML 分数与上下标、拼音注音、横纵向切换、留白指令与 `StudyKit Rare Han` 生僻字子集）。
 - `study_kit.build_image_pdf`：图片自然排序、黑边自动裁切与 A4 高清 PDF 聚合（默认优先 Arphic UMing 字体，缺失时回退 ReportLab `STSong-Light` CID 字体）。
+- `study_kit.print_pdf`：通过本机 CUPS 队列提交 PDF，返回打印作业编号。
 - `study_kit.build_print_material`：统一构建与验收入口，保留 `libreoffice_environment`、`check_delivery_directory`、`printable_math`、`publish`、`compile_xelatex`、`inspect_pdf`、`render_material`，支持通过 `PrintLayoutConfig` / `RenderKindSpec` / `tex_builder` 注入排版配置与自定义 TeX 构建钩子。
 - `study_kit.publication`：`Publication` 两阶段暂存与目检发布器，接受 `allowed_roots`（允许写入的相对目录白名单）和 `pending_dir`（待验收目录）。
 - `study_kit.print_validation_common`：共用的 Markdown 标题/题号解析与 Poppler PDF 文本、页脚提取工具。
@@ -123,6 +124,19 @@ HTTP 接收端接受单次 `POST multipart/form-data`。`target_root` 是目标�
 从包根导入 `build_image_pdf` 后可直接调用 `build_image_pdf(images, output_pdf)`。自定义 ReportLab 构建器可调用 `register_footer_font(font_path)` 获取字体名，再调用 `draw_page_footer(canvas, page_width, filename, page_number, total_pages, font_name=font_name)`。
 
 `python -m study_kit.validate_print_material` 支持 `--content-type` 覆盖 Markdown 学科校验，`--reference-only` 允许无题号的资料，`--odd-page-exempt-markers` 接收零个或多个空格分隔的标记，替换默认的 `最低量`。标记出现在源文时，校验器省略奇数页提醒。
+
+## 本机打印
+
+安装并启动 CUPS，先在路由器 DHCP 设置中为打印机的 MAC 地址保留 IP，再建立指向该 IP 的本机队列。IPP 路径因设备而异，应先查看打印机文档或发现结果。支持 IPP Everywhere 的设备可使用如下命令（需要打印机管理权限）：
+
+```bash
+lpadmin -p office -E -v ipp://PRINTER_IP/ipp/print -m everywhere
+lpstat -v
+python -m study_kit.print_pdf document.pdf --printer office --copies 1
+lpstat -o office
+```
+
+也可调用 `from study_kit.print_pdf import print_pdf`，例如 `print_pdf(Path("document.pdf"), printer="office")`。`sides` 支持 `one-sided`、`two-sided-long-edge` 和 `two-sided-short-edge`，默认双面长边翻页。页面方向交给 CUPS 根据 PDF 和队列设置处理，不强制横向或纵向；打印机和队列必须支持选定选项。返回值是 CUPS 作业编号，表示任务已提交，不代表纸张已打印；可用 `lpstat -W completed -o office` 查看已完成作业。提交失败不会自动重试；若提交结果不明确，先检查队列，避免重复打印。
 
 ## 文档
 
